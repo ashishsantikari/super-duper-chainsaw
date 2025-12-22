@@ -1,0 +1,35 @@
+{
+  "name": "sms-viewer",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/index.js",
+  "bin": {
+    "pbsms": "./dist/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "build": "tsc",
+    "dev": "node src/index.ts",
+    "watch": "node src/index.ts watch",
+    "pbsms": "node dist/index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "allowImportingTsExtensions": true,
+  "dependencies": {
+    "@types/inquirer": "^9.0.9",
+    "@types/node": "^25.0.9",
+    "@types/node-forge": "^1.3.14",
+    "@types/ws": "^8.18.1",
+    "axios": "^1.13.2",
+    "chalk": "^5.6.2",
+    "commander": "^14.0.2",
+    "inquirer": "^13.2.1",
+    "node-forge": "^1.3.3",
+    "ora": "^9.1.0",
+    "typescript": "^5.9.3",
+    "ws": "^8.19.0"
+  }
+}
