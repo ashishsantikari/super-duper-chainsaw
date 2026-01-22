@@ -20,6 +20,10 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ashishsantikari/super-duper-chainsaw.git"
+  },
   "type": "module",
   "allowImportingTsExtensions": true,
   "dependencies": {
