@@ -13,15 +13,16 @@ echo "Target Repo: $PUBLIC_REPO_NAME"
 
 if [ -z "$PUBLIC_REPO_NAME" ]; then
   echo "Error: PUBLIC_REPO_NAME environment variable is not set."
-  echo "Please check your GitHub Repository Secrets."
   exit 1
 fi
 
 if [ -z "$PUBLIC_REPO_TOKEN" ]; then
   echo "Error: PUBLIC_REPO_TOKEN environment variable is not set."
-  echo "Please check your GitHub Repository Secrets."
   exit 1
 fi
+
+# Export token for gh CLI
+export GH_TOKEN="$PUBLIC_REPO_TOKEN"
 
 # Debug: Check artifacts
 if [ ! -f dist/index.cjs ]; then
@@ -29,7 +30,6 @@ if [ ! -f dist/index.cjs ]; then
     ls -la dist/
     exit 1
 fi
-ls -lh dist/index.cjs
 
 # Create release directory
 rm -rf release
@@ -37,48 +37,73 @@ mkdir release
 
 # Copy artifacts
 cp dist/index.cjs release/
-cp README.md release/
-
-# Generate clean package.json for release
+# Generate clean package.json
 jq 'del(.devDependencies) | .main = "index.cjs" | .bin = {"pbsms": "./index.cjs"} | .scripts = {"start": "node index.cjs", "test": "echo \"No tests\""}' package.json > release/package.json
 
 echo "Release artifacts prepared in release/"
 ls -la release/
 
-# Clone public repo (using credentials from env)
-mkdir -p public-repo
-cd public-repo
+# ---------------------------------------------------------
+# 1. Update Public Wiki
+# ---------------------------------------------------------
+echo "Updating Wiki..."
+rm -rf wiki-temp
+# Wiki git URL: https://github.com/user/repo.wiki.git
+WIKI_URL="https://x-access-token:${PUBLIC_REPO_TOKEN}@github.com/${PUBLIC_REPO_NAME}.wiki.git"
 
-# Initialize or clone if not exists
-git init
-echo "Adding remote..."
-git remote add origin "https://x-access-token:${PUBLIC_REPO_TOKEN}@github.com/${PUBLIC_REPO_NAME}.git"
-git fetch origin || echo "Fetch failed (repo might be empty), continuing..."
+git clone "$WIKI_URL" wiki-temp || {
+    echo "Wiki repo not found or clone failed. Initializing..."
+    mkdir wiki-temp
+    cd wiki-temp
+    git init
+    git remote add origin "$WIKI_URL"
+    cd ..
+}
 
-# Try to checkout main, if not exists (empty repo) start fresh
-git checkout main || git checkout -b main
+cd wiki-temp
+# GitHub Wiki uses Home.md as the landing page usually, but README.md also works.
+# User asked to use README to update the wiki.
+cp ../README.md Home.md
+cp ../README.md README.md
 
-# Clean old files (except .git)
-ls -A | grep -v ".git" | xargs rm -rf || true
-
-# Copy release files
-cp -r ../release/* .
-
-# Configure Git Identity suitable for the commit
 git config user.name "github-actions[bot]"
 git config user.email "github-actions[bot]@users.noreply.github.com"
 
-# Debug: status
-git status
-
-# Commit and Push
 git add .
 if git diff --staged --quiet; then
-  echo "No changes to commit."
+  echo "No wiki changes to commit."
 else
-  git commit -m "Release $VERSION"
-  git push origin main
-  echo "Push complete."
+  git commit -m "Update Wiki for $VERSION"
+  git push origin master || git push origin main || echo "Wiki push failed (check default branch name)"
 fi
+cd ..
+rm -rf wiki-temp
+
+# ---------------------------------------------------------
+# 2. Publish GitHub Release
+# ---------------------------------------------------------
+echo "Creating GitHub Release $VERSION..."
+
+# Check if gh CLI is available
+if ! command -v gh &> /dev/null; then
+    echo "Error: 'gh' CLI not found. Configuring for Semantic Release usually implies gh presence or we rely on it."
+    # Fallback or error? User requested release publication.
+    # We will assume GH Actions environment has 'gh'.
+    exit 1
+fi
+
+# Create release and upload assets
+# --notes-file could be the changelog, but we might rely on auto-generated notes or link to wiki.
+# We skip the source code zip by default behavior? No, GH releases include source code tarballs of the tag automatically.
+# We want to attach our obfuscated artifacts.
+
+gh release create "$VERSION" \
+    ./release/index.cjs \
+    ./release/package.json \
+    --repo "$PUBLIC_REPO_NAME" \
+    --title "Release $VERSION" \
+    --notes "See [Wiki](../../wiki) for installation and usage instructions." \
+    --target main \
+    || echo "Release creation failed (maybe tag exists?)"
 
 echo "Deployment complete."
