@@ -1,5 +1,5 @@
 {
-  "name": "sms-viewer",
+  "name": "@ashishsantikari/pbsms",
   "version": "1.0.0-alpha.1",
   "description": "",
   "main": "dist/index.cjs",
@@ -25,6 +25,9 @@
     "url": "https://github.com/ashishsantikari/super-duper-chainsaw.git"
   },
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "allowImportingTsExtensions": true,
   "dependencies": {
     "@types/inquirer": "^9.0.9",

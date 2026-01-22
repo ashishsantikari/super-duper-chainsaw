@@ -77,43 +77,7 @@ cd ..
 rm -rf public-repo
 
 # ---------------------------------------------------------
-# 1. Update Public Wiki
-# ---------------------------------------------------------
-echo "Updating Wiki..."
-rm -rf wiki-temp
-# Wiki git URL: https://github.com/user/repo.wiki.git
-WIKI_URL="https://x-access-token:${PUBLIC_REPO_TOKEN}@github.com/${PUBLIC_REPO_NAME}.wiki.git"
-
-git clone "$WIKI_URL" wiki-temp || {
-    echo "Wiki repo not found or clone failed. Initializing..."
-    mkdir wiki-temp
-    cd wiki-temp
-    git init
-    git remote add origin "$WIKI_URL"
-    cd ..
-}
-
-cd wiki-temp
-# GitHub Wiki uses Home.md as the landing page usually, but README.md also works.
-# User asked to use README to update the wiki.
-cp ../README.md Home.md
-cp ../README.md README.md
-
-git config user.name "github-actions[bot]"
-git config user.email "github-actions[bot]@users.noreply.github.com"
-
-git add .
-if git diff --staged --quiet; then
-  echo "No wiki changes to commit."
-else
-  git commit -m "Update Wiki for $VERSION"
-  git push origin master || git push origin main || echo "Wiki push failed (check default branch name)"
-fi
-cd ..
-rm -rf wiki-temp
-
-# ---------------------------------------------------------
-# 2. Publish GitHub Release
+# 1. Publish GitHub Release
 # ---------------------------------------------------------
 echo "Creating GitHub Release $VERSION..."
 
@@ -135,7 +99,7 @@ gh release create "$VERSION" \
     ./release/package.json \
     --repo "$PUBLIC_REPO_NAME" \
     --title "Release $VERSION" \
-    --notes "See [Wiki](../../wiki) for installation and usage instructions." \
+    --notes "Installation and usage instructions are available in the [README](../../blob/main/README.md)." \
     --target main \
     || echo "Release creation failed (maybe tag exists?)"
 

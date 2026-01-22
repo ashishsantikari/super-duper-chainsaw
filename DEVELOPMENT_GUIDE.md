@@ -1,10 +1,10 @@
-# sms-viewer
+# pbsms
 
 CLI tool to view SMS messages from multiple Pushbullet accounts.
 
 ## Overview
 
-`sms-viewer` (exposed as the `pbsms` CLI) connects to one or more Pushbullet accounts and streams SMS events to your terminal. It supports storing multiple account tokens and optional Bitwarden login names for E2E encrypted payloads.
+`pbsms` connects to one or more Pushbullet accounts and streams SMS events to your terminal. It supports storing multiple account tokens and optional Bitwarden login names for E2E encrypted payloads.
 
 ## Tech
 
@@ -22,7 +22,7 @@ Clone the repo and install dependencies:
 
 ```bash
 git clone <repo-url>
-cd sms-viewer
+cd pbsms
 npm install
 ```
 
