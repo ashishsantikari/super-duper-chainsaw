@@ -44,6 +44,39 @@ echo "Release artifacts prepared in release/"
 ls -la release/
 
 # ---------------------------------------------------------
+# 0. Update Public Repo (README ONLY)
+# ---------------------------------------------------------
+# We need the 'main' branch to exist and contain at least the README
+# so that the Release can target it. We do NOT push source code here.
+echo "Updating Public Repo Main Branch (README only)..."
+mkdir -p public-repo
+cd public-repo
+git init
+git remote add origin "https://x-access-token:${PUBLIC_REPO_TOKEN}@github.com/${PUBLIC_REPO_NAME}.git"
+git fetch origin || echo "Fetch failed (repo might be empty), initializing main..."
+git checkout main || git checkout -b main
+
+# Clean old files (to ensure we don't accidentally keep old source if it was there)
+# We want ONLY README.md ideally.
+ls -A | grep -v ".git" | xargs rm -rf || true
+
+# Copy ONLY README
+cp ../README.md .
+
+git config user.name "github-actions[bot]"
+git config user.email "github-actions[bot]@users.noreply.github.com"
+
+git add .
+if git diff --staged --quiet; then
+  echo "No changes to main branch."
+else
+  git commit -m "Update Documentation for $VERSION"
+  git push origin main
+fi
+cd ..
+rm -rf public-repo
+
+# ---------------------------------------------------------
 # 1. Update Public Wiki
 # ---------------------------------------------------------
 echo "Updating Wiki..."
