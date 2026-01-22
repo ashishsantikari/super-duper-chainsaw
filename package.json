@@ -2,16 +2,20 @@
   "name": "sms-viewer",
   "version": "1.0.0",
   "description": "",
-  "main": "dist/index.js",
+  "main": "dist/index.cjs",
   "bin": {
-    "pbsms": "./dist/index.js"
+    "pbsms": "./dist/index.cjs"
   },
   "scripts": {
     "start": "node src/index.ts",
     "build": "tsc",
     "dev": "node src/index.ts",
     "watch": "node src/index.ts watch",
-    "pbsms": "node dist/index.js"
+    "pbsms": "node dist/index.cjs",
+    "build:release": "webpack",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage"
   },
   "keywords": [],
   "author": "",
@@ -31,5 +35,20 @@
     "ora": "^9.1.0",
     "typescript": "^5.9.3",
     "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.2.0",
+    "@semantic-release/exec": "^7.1.0",
+    "@semantic-release/git": "^10.0.1",
+    "@types/jest": "^30.0.0",
+    "jest": "^30.2.0",
+    "semantic-release": "^25.0.2",
+    "shebang-loader": "^0.0.1",
+    "ts-jest": "^29.4.6",
+    "ts-loader": "^9.5.4",
+    "webpack": "^5.104.1",
+    "webpack-cli": "^6.0.1",
+    "webpack-node-externals": "^3.0.0",
+    "webpack-obfuscator": "^3.6.0"
   }
 }
