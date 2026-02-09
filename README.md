@@ -21,7 +21,7 @@ While official Pushbullet clients exist, they can introduce friction when managi
 **This tool is for you if:**
 -   You need a **middleware** to build automated workflows.
 -   You want to programmatically **fetch OTPs** to trigger async operations.
--   You want to integrate SMS data with **LLMs** (Large Language Models) for analysis.
+-   You want to integrate SMS with **LLMs** (Large Language Models) for custom use cases.
 -   You are building automated systems like **algorithmic trading bots** that need to react to SMS alerts or confirmations.
 
 ### Why Terminal / CLI?
@@ -35,8 +35,8 @@ You might wonder why this isn't a browser-based web application with a pretty UI
 If a User Interface is important to you, I invite you to **contribute financially** to the project! We can work together to devise a solution that maintains these privacy standards (e.g., a local-only electron app or PWA).
 
 ## Subscription & Pricing
-Developing, maintaining, and distributing this tool requires significant effort and infrastructure.
-- A **nominal subscription fee** will be introduced after the initial trial period.
+Developing, maintaining, and distributing this tool requires significant effort.
+- A **nominal subscription fee** will be introduced in the future.
 - **Contributors** to the project will receive **priority** for feature requests and support.
 
 ## Roadmap
@@ -44,20 +44,7 @@ Developing, maintaining, and distributing this tool requires significant effort 
 
 ## License & Access Request
 
-Due to the powerful nature of this tool and the potential for misuse, access is **restricted** and requires a valid license key.
-
-### How to get a License Key
-1.  **Fill out the Request Form**: Submit your details via [this Google Form](#). You must provide accurate and verifiable information.
-2.  **Validation**: Your request will be manually validated.
-3.  **License Key**: Upon approval, you will receive a unique license key to activate the software.
-
-### Compliance & Data Policy
-> [!WARNING]
-> By using this software, you agree to the following terms regarding identity and usage monitoring.
-
-To ensure this tool is not used for malicious purposes (e.g., intercepting SMS for fraud):
-- **Identity Logging**: Your Pushbullet ID and Device ID will be recorded and stored securely.
-- **Authority reporting**: This data is maintained to assist **local authorities** and **Pushbullet** in the event of any reported misuse or illegal activity involving this software.
+Due to the powerful nature of this tool and the potential for misuse, access is **restricted** and will require a valid license key in the future.
 
 ## Detailed Setup Guide
 
