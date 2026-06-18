@@ -1,3 +1,11 @@
+# ⚠️ DEPRECATED
+
+**This particular version is no longer actively maintained or supported.** 
+
+* **Reason:** To be replaced by the newer rust based implementation enabling easier access to the tool, TUI, and OS native executable without any dependencies.
+* **Replacement:** Current version can be used as-is. Security fixes will be supported until the new rollout.
+
+
 # pbsms - Pushbullet SMS Viewer
 
 > [!NOTE]
