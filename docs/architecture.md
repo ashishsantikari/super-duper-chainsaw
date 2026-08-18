@@ -8,17 +8,39 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
+│                       ┌──────────────────────┐                              │
+│                       │  Process Lock (fs2)   │  ← single-instance guard    │
+│                       └──────┬───────────────┘                              │
+│                              │                                              │
 │                            CLI (clap derive)                                │
 │                            src/main.rs                                      │
 │                                                                             │
-│  ┌──────────┐  ┌──────────────┐  ┌──────────┐  ┌─────────────────────────┐ │
-│  │ add      │  │ remove <name>│  │ list     │  │ watch                   │ │
-│  │ pushbullet│  │              │  │          │  │  ┌───────────────────┐  │ │
-│  │ pwd-man.│  │              │  │          │  │  │ loadConfig()       │  │ │
-│  └──────────┘  └──────────────┘  └──────────┘  │  │ getEncryptionKeys()│  │ │
-│                                                  │  │ spawn stream tasks │  │ │
-│                                                  │  │ run_tui()          │  │ │
-│                                                  └───────────────────┘  │ │
+│  ┌──────────┐  ┌──────────────┐  ┌──────────┐  ┌──────┐  ┌───────┐       │
+│  │ add      │  │ remove <name>│  │ list     │  │doctor│  │ reset │       │
+│  │ pushbullet│  │              │  │          │  │      │  │       │       │
+│  │ pwd-man.│  │              │  │          │  │      │  │       │       │
+│  └────┬─────┘  └──────┬───────┘  └────┬─────┘  └──┬───┘  └───┬───┘       │
+│       │               │               │          │          │            │
+│       ▼               ▼               ▼          ▼          ▼            │
+│  ┌─────────────────────────────────────────────────────────────────┐     │
+│  │                     OS Keychain (keyring)                        │     │
+│  │  macOS Keychain / Linux Secret Service / Windows Credential Mgr │     │
+│  └─────────────────────────────────────────────────────────────────┘     │
+│       │               │               │                                  │
+│       ▼               ▼               ▼                                  │
+│  ┌─────────────────────────────────────────────────────────────────┐     │
+│  │                  Config Module (src/config.rs)                    │     │
+│  │  Storage: ~/.pushbullet-sms.json (metadata only, no tokens)      │     │
+│  │  ┌────────────┐ ┌────────────┐ ┌───────────┐ ┌────────────────┐ │     │
+│  │  │ loadConfig │ │ saveConfig │ │ addAccount│ │ removeAccount  │ │     │
+│  │  └────────────┘ └────────────┘ └───────────┘ └────────────────┘ │     │
+│  └─────────────────────────────────────────────────────────────────┘     │
+│                              │                                           │
+│                              ▼                                           │
+│  ┌─────────────────────────────────────────────────────────────────┐     │
+│  │  watch: loadConfig → batch Bitwarden keys → stream per account  │     │
+│  │         → run_tui() (ratatui event loop)                         │     │
+│  └─────────────────────────────────────────────────────────────────┘     │
 └─────────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
@@ -82,33 +104,48 @@ Entry point using clap derive. Defines four commands:
 5. Spawn one `PushbulletStream` task per account, each with an event sender
 6. Run `run_tui()` — ratatui event loop, waits for Ctrl+C/`q`
 
-### 2. Config Module (`src/config.rs`)
+### 2. Keychain Module (`src/keychain.rs`)
 
-Flat-file JSON persistence with serde:
+Cross-platform OS keychain integration via `keyring`:
+
+- `store_token(name, token)` — stores Pushbullet token in system keychain
+- `get_token(name)` — retrieves token from system keychain
+- `delete_token(name)` — removes token from system keychain
+
+Backends:
+- **macOS:** Keychain (Security Framework)
+- **Linux:** Secret Service (D-Bus / gnome-keyring)
+- **Windows:** Credential Manager (WinAPI)
+
+### 3. Config Module (`src/config.rs`)
+
+Flat-file JSON persistence with serde. Stores only metadata — tokens are kept in the OS keychain.
 
 - `resolveConfigPath()` — resolves `~/.pushbullet-sms.json` or `PBSMS_CONFIG_PATH` env var
 - `loadConfig()` — reads and parses JSON; returns `AppConfig::default()` if missing
 - `saveConfig()` — writes JSON with 2-space indent, creates parent directories
-- `addAccount()` — upserts by account name (overwrites token + bwLoginName on match)
+- `addAccount()` — upserts by account name (overwrites bwLoginName on match)
 - `removeAccount()` — filters out by name
+- `migrate_legacy_tokens()` — scans config for plaintext `token` fields, moves them to keychain, strips from JSON
+- `get_config_path()` — returns resolved config path
+- `reset_config()` — deletes config file
 
-Schema:
+Schema (no token field):
 ```rust
 struct AccountConfig {
     name: String,
-    token: String,
     bw_login_name: Option<String>,
 }
 ```
 
-### 3. Pushbullet REST Client (`src/pushbullet.rs`)
+### 4. Pushbullet REST Client (`src/pushbullet.rs`)
 
 Minimal reqwest-based client. Single endpoint:
 
 - `GET https://api.pushbullet.com/v2/users/me` with `Access-Token` header
 - Returns `{ iden, email, name }` — `iden` is used as salt for PBKDF2 key derivation
 
-### 4. Encryption Module (`src/crypto.rs`)
+### 5. Encryption Module (`src/crypto.rs`)
 
 Handles Pushbullet's End-to-End encryption protocol using `ring`.
 
@@ -126,7 +163,7 @@ Handles Pushbullet's End-to-End encryption protocol using `ring`.
 - `decrypt_sms_with_key` uses a pre-derived key (caller caches derivation result)
 - Returns `None` on any decryption failure
 
-### 5. Bitwarden Integration (`src/bitwarden.rs`)
+### 6. Bitwarden Integration (`src/bitwarden.rs`)
 
 Interfaces with the Bitwarden CLI (`bw`) via `std::process::Command`.
 
@@ -141,7 +178,7 @@ Interfaces with the Bitwarden CLI (`bw`) via `std::process::Command`.
 - `OnceLock` ensures single vault unlock across concurrent calls
 - Returns `HashMap<String, String>` of login names to passwords
 
-### 6. WebSocket Stream (`src/stream.rs`)
+### 7. WebSocket Stream (`src/stream.rs`)
 
 Core streaming component. One instance per Pushbullet account.
 
@@ -170,7 +207,7 @@ Core streaming component. One instance per Pushbullet account.
 - **Auth failure:** 401 during init → `AccountStatus::Error`, stream stops (no reconnect loop)
 - **Shutdown:** `Arc<Notify>` signals all streams; tasks check in `select!` loop
 
-### 7. TUI (`src/ui.rs`)
+### 8. TUI (`src/ui.rs`)
 
 ratatui + crossterm terminal UI with split-panel layout:
 
@@ -185,6 +222,31 @@ ratatui + crossterm terminal UI with split-panel layout:
   - White — status logs (connect, reconnect, etc.)
 - **Input:** Raw stdin read for Ctrl+C / `q` / `Q` to quit
 - **Architecture:** `mpsc::Receiver<UiEvent>` feeds events from stream tasks; 200ms tick for periodic redraw
+
+### 9. Diagnostics & Recovery
+
+**Doctor (`pbsms doctor`):**
+- Checks Bitwarden CLI (`bw --version`) is installed
+- Verifies config file exists and is valid JSON
+- Checks each account has a token in the OS keychain
+- Reports account count and Bitwarden references
+
+**Reset (`pbsms reset`):**
+- Generates a random 6-character alphanumeric code via `ring::rand`
+- Requires user to type the code back as confirmation
+- Deletes config file (`~/.pushbullet-sms.json`)
+- Removes all account tokens from OS keychain
+- Aborts on mismatch (no changes made)
+
+### 10. Process Lock
+
+At startup, `main()` acquires an exclusive file lock via `fs2`:
+
+1. Opens (or creates) `~/.pushbullet-sms.lock` (derived from config path + `.lock` extension)
+2. Calls `try_lock_exclusive()` — `flock` on Unix, `LockFileEx` on Windows
+3. If another instance holds the lock, prints error and exits with code 1
+4. Lock automatically released on process exit (file handle dropped via RAII)
+5. Legacy token migration (`migrate_legacy_tokens()`) runs immediately after lock is acquired
 
 ## Error Handling Strategy
 

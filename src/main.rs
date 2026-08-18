@@ -1,15 +1,19 @@
 mod bitwarden;
 mod config;
 mod crypto;
+mod keychain;
 mod pushbullet;
 mod stream;
 mod ui;
 
+use std::fs::OpenOptions;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use colored::*;
+use fs2::FileExt;
 
 #[derive(Parser)]
 #[command(name = "pbsms", version = "1.0.0-alpha.1", about = "Pushbullet SMS Viewer")]
@@ -32,6 +36,10 @@ enum Commands {
     List,
     /// Start monitoring all accounts for SMS events
     Watch,
+    /// Check dependencies and configuration health
+    Doctor,
+    /// Reset all configuration (destructive)
+    Reset,
 }
 
 #[derive(Subcommand)]
@@ -43,8 +51,41 @@ enum AddCommands {
     PwdManager,
 }
 
+fn acquire_lock() -> Result<std::fs::File, String> {
+    let lock_path = {
+        let mut p = config::get_config_path();
+        let ext = p.extension().map(|e| format!("{}.lock", e.to_string_lossy())).unwrap_or_else(|| "lock".into());
+        p.set_extension(ext);
+        p
+    };
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|e| format!("Cannot create lock file {}: {}", lock_path.display(), e))?;
+    file.try_lock_exclusive()
+        .map_err(|_| format!(
+            "Another instance is already running (lock file: {}).",
+            lock_path.display()
+        ))?;
+    Ok(file)
+}
+
 #[tokio::main]
 async fn main() {
+    let _lock = match acquire_lock() {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{} {}", "[ERROR]".red().bold(), e);
+            std::process::exit(1);
+        }
+    };
+
+    // Migrate legacy tokens from config file to OS keychain
+    config::migrate_legacy_tokens();
+
     let cli = Cli::parse();
 
     match cli.command {
@@ -55,6 +96,8 @@ async fn main() {
         Commands::Remove { name } => cmd_remove(&name),
         Commands::List => cmd_list(),
         Commands::Watch => cmd_watch().await,
+        Commands::Doctor => cmd_doctor(),
+        Commands::Reset => cmd_reset(),
     }
 }
 
@@ -91,9 +134,23 @@ fn cmd_add_pushbullet() {
         Err(_) => None,
     };
 
-    let account = config::AccountConfig { name, token, bw_login_name };
+    if bw_login_name.is_some() && !check_bw() {
+        eprintln!(
+            "{} Bitwarden login provided but 'bw' CLI is not installed. Install from https://bitwarden.com/help/cli/",
+            "[ERROR]".red().bold()
+        );
+        return;
+    }
+
+    // Store token in OS keychain, never in config file
+    if let Err(e) = keychain::store_token(&name, &token) {
+        eprintln!("{} Failed to store token in keychain: {}", "[ERROR]".red().bold(), e);
+        return;
+    }
+
+    let account = config::AccountConfig { name, bw_login_name };
     match config::add_account(account) {
-        Ok(()) => println!("{} Account added successfully.", "[OK]".green().bold()),
+        Ok(()) => println!("{} Account added. Token stored in OS keychain.", "[OK]".green().bold()),
         Err(e) => eprintln!("{} Failed to add account: {}", "[ERROR]".red().bold(), e),
     }
 }
@@ -133,7 +190,10 @@ fn cmd_add_pwd_manager() {
 
 fn cmd_remove(name: &str) {
     match config::remove_account(name) {
-        Ok(()) => println!("{} Account '{}' removed.", "[OK]".green().bold(), name),
+        Ok(()) => {
+            let _ = keychain::delete_token(name);
+            println!("{} Account '{}' removed.", "[OK]".green().bold(), name);
+        }
         Err(e) => eprintln!("{} Failed to remove account: {}", "[ERROR]".red().bold(), e),
     }
 }
@@ -153,17 +213,21 @@ fn cmd_list() {
     println!("  {} {}", "Accounts:".yellow(), config.accounts.len().to_string().cyan());
 
     for account in &config.accounts {
-        let masked = if account.token.len() > 8 {
-            let prefix = &account.token[..4];
-            let suffix = &account.token[account.token.len() - 4..];
-            format!("{}...{}", prefix, suffix)
-        } else {
-            "****".to_string()
-        };
+        let token_status = keychain::get_token(&account.name)
+            .ok()
+            .flatten()
+            .map(|t| {
+                if t.len() > 8 {
+                    format!("{}...{}", &t[..4], &t[t.len()-4..])
+                } else {
+                    "••••".to_string()
+                }
+            })
+            .unwrap_or_else(|| "no-keychain".to_string());
         let bw = account.bw_login_name.as_ref()
             .map(|n| format!(", bw: {}", n))
             .unwrap_or_default();
-        println!("    - {} ({}{})", account.name.green(), masked.dimmed(), bw.dimmed());
+        println!("    - {} ({}{})", account.name.green(), token_status.dimmed(), bw.dimmed());
     }
 }
 
@@ -216,7 +280,17 @@ async fn cmd_watch() {
     let mut handles = Vec::new();
     for account in &cfg.accounts {
         let name = account.name.clone();
-        let token = account.token.clone();
+        let token = match keychain::get_token(&name) {
+            Ok(Some(t)) => t,
+            Ok(None) => {
+                eprintln!("{} No token in keychain for '{}'. Add it again via 'pbsms add pushbullet'.", "[WARN]".yellow().bold(), name);
+                continue;
+            }
+            Err(e) => {
+                eprintln!("{} Failed to read token for '{}': {}", "[ERROR]".red().bold(), name, e);
+                continue;
+            }
+        };
         let tx = event_tx.clone();
         let shutdown = shutdown.clone();
 
@@ -236,5 +310,121 @@ async fn cmd_watch() {
     // Wait for streams to finish (they have already been woken by shutdown)
     for handle in handles {
         let _ = tokio::time::timeout(Duration::from_millis(500), handle).await;
+    }
+}
+
+fn check_bw() -> bool {
+    Command::new("bw").arg("--version").output().is_ok()
+}
+
+fn cmd_doctor() {
+    println!("{} pbsms Doctor", "[Diagnostics]".cyan().bold());
+    println!();
+
+    // Check Bitwarden CLI
+    print!("{} Bitwarden CLI (bw)... ", "[CHECK]".cyan().bold());
+    if check_bw() {
+        println!("{}", "Found".green().bold());
+    } else {
+        println!("{} Not found — install from https://bitwarden.com/help/cli/", "[MISSING]".red().bold());
+    }
+
+    // Check config file
+    let config_path = config::get_config_path();
+    print!("{} Config file... ", "[CHECK]".cyan().bold());
+    if config_path.exists() {
+        println!("{}", config_path.display().to_string().green().bold());
+    } else {
+        println!("{} No config file found", "[MISSING]".yellow().bold());
+        return;
+    }
+
+    // Validate config
+    let cfg = config::load_config();
+    print!("{} Config valid... ", "[CHECK]".cyan().bold());
+    let account_count = cfg.accounts.len();
+    let bw_count = cfg.accounts.iter().filter(|a| a.bw_login_name.is_some()).count()
+        + if cfg.bw_login_name.is_some() { 1 } else { 0 };
+    println!(
+        "{} account(s), {} Bitwarden reference(s)",
+        account_count.to_string().green().bold(),
+        bw_count.to_string().yellow().bold()
+    );
+
+    // Validate each account token via keychain
+    for account in &cfg.accounts {
+        let token_in_kc = keychain::get_token(&account.name)
+            .ok()
+            .flatten()
+            .map(|t| t.len() > 10)
+            .unwrap_or(false);
+        let bw = account.bw_login_name.as_ref()
+            .map(|n| format!(", bw: {}", n))
+            .unwrap_or_default();
+        let status = if token_in_kc {
+            "[OK]".green().bold()
+        } else {
+            "[MISSING]".red().bold()
+        };
+        println!("  {} {}{}", status, account.name, bw);
+    }
+}
+
+fn cmd_reset() {
+    let config_path = config::get_config_path();
+    if !config_path.exists() {
+        println!("{} No config file to reset.", "[INFO]".cyan().bold());
+        return;
+    }
+
+    // Generate random confirmation string
+    use ring::rand::{SecureRandom, SystemRandom};
+    let rng = SystemRandom::new();
+    let mut raw = [0u8; 6];
+    if rng.fill(&mut raw).is_err() {
+        eprintln!("{} Failed to generate random confirmation.", "[ERROR]".red().bold());
+        return;
+    }
+    let code: String = raw.iter().map(|b| {
+        let idx = (*b as usize) % 36;
+        if idx < 10 { (b'0' + idx as u8) as char }
+        else { (b'A' + (idx - 10) as u8) as char }
+    }).collect();
+
+    println!(
+        "{} {}",
+        "[WARNING]".red().bold(),
+        format!("Destructive operation! This will delete {} and all accounts.", config_path.display()).yellow().bold()
+    );
+    println!();
+    println!("  Type this code to confirm:  {}", code.green().bold());
+    println!();
+
+    let input: String = match dialoguer::Input::<String>::new()
+        .with_prompt("Confirmation code")
+        .interact_text()
+    {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{} Failed to read input: {}", "[ERROR]".red().bold(), e);
+            return;
+        }
+    };
+
+    if input.trim() != code {
+        eprintln!("{} Confirmation code does not match. Reset aborted.", "[ERROR]".red().bold());
+        return;
+    }
+
+    match config::reset_config() {
+        Ok(()) => {
+            // Clean up keychain tokens for all accounts
+            let cfg = config::load_config();
+            for account in &cfg.accounts {
+                let _ = keychain::delete_token(&account.name);
+            }
+            println!("{} Configuration and keychain tokens have been reset.", "[OK]".green().bold());
+        }
+        Err(e) => eprintln!("{} Failed to reset: {}", "[ERROR]".red().bold(), e),
     }
 }

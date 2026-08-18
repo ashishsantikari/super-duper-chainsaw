@@ -26,9 +26,10 @@ fn parse_bw_status(stdout: &str) -> Result<String, String> {
 
 fn ensure_session() -> Result<String, String> {
     if let Ok(env_key) = std::env::var("BW_SESSION")
-        && !env_key.is_empty() {
-            return Ok(env_key);
-        }
+        && !env_key.is_empty()
+    {
+        return Ok(env_key);
+    }
 
     static SESSION: OnceLock<Result<String, String>> = OnceLock::new();
     SESSION.get_or_init(|| {
@@ -50,16 +51,9 @@ fn fetch_password(login_name: &str, session_key: &str) -> Result<Option<String>,
     match run_bw(&["get", "password", login_name], Some(session_key)) {
         Ok(password) => {
             let trimmed = password.trim().to_string();
-            if trimmed.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(trimmed))
-            }
+            if trimmed.is_empty() { Ok(None) } else { Ok(Some(trimmed)) }
         }
-        Err(e) => {
-            eprintln!("Failed to fetch password for '{}': {}", login_name, e);
-            Ok(None)
-        }
+        Err(e) => Err(format!("Failed to fetch password for '{}': {}", login_name, e)),
     }
 }
 
@@ -76,12 +70,15 @@ pub fn get_encryption_keys(login_names: &[String]) -> Result<std::collections::H
     deduped.sort();
     deduped.dedup();
     for name in deduped {
-        match fetch_password(name, &session_key)? {
-            Some(pwd) => {
+        match fetch_password(name, &session_key) {
+            Ok(Some(pwd)) => {
                 results.insert(name.to_string(), pwd);
             }
-            None => {
+            Ok(None) => {
                 eprintln!("No password found for '{}' in Bitwarden.", name);
+            }
+            Err(e) => {
+                eprintln!("{}", e);
             }
         }
     }

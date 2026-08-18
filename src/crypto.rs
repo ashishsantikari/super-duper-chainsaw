@@ -49,16 +49,11 @@ fn try_decrypt_packed(ciphertext_b64: &str, key: &[u8]) -> Option<String> {
 
 fn try_decrypt_json(encrypted: &serde_json::Value, key: &[u8]) -> Option<String> {
     let tag_str = encrypted.get("tag")?.as_str()?;
-    let iv_str = encrypted.get("iv")?;
-    let iv = if iv_str.is_string() {
-        iv_str.as_str()?.to_string()
-    } else {
-        return None;
-    };
+    let iv_str = encrypted.get("iv")?.as_str()?;
     let ciphertext_str = encrypted.get("ciphertext")?.as_str()?;
 
     let tag = decode_base64(tag_str)?;
-    let nonce = decode_base64(&iv)?;
+    let nonce = decode_base64(iv_str)?;
     let ciphertext = decode_base64(ciphertext_str)?;
 
     if tag.len() != 16 || nonce.len() != 12 {

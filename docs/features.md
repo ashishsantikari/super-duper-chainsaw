@@ -4,11 +4,13 @@
 
 | Feature | Command | Details |
 |---|---|---|
-| Add account interactively | `pbsms add pushbullet` | Prompts for name, token, optional Bitwarden login |
-| List all accounts | `pbsms list` | Shows names with partially masked tokens and linked Bitwarden login names |
-| Remove an account | `pbsms remove <name>` | Deletes account from config |
+| Add account interactively | `pbsms add pushbullet` | Prompts for name, token, optional Bitwarden login; token stored in OS keychain |
+| List all accounts | `pbsms list` | Shows names with partially masked tokens (from keychain) and linked Bitwarden login names |
+| Remove an account | `pbsms remove <name>` | Deletes account from config and removes token from OS keychain |
 | Update account | (via add) | Re-adding same name overwrites existing entry |
 | Configure shared Bitwarden | `pbsms add pwd-manager` | Set shared Bitwarden login name (fallback if per-account not set) |
+| Doctor | `pbsms doctor` | Checks Bitwarden CLI presence, config file health, per-account token status |
+| Reset | `pbsms reset` | Destructive reset — confirms with random string, deletes config + all keychain entries |
 
 ## Real-Time SMS Streaming
 
@@ -43,6 +45,7 @@
 | Vault sync | Runs `bw sync` after unlocking |
 | Per-account Bitwarden login | Each account can have its own `bwLoginName`; takes precedence over shared |
 | Shared Bitwarden login | Single `bwLoginName` at config root used as fallback |
+| Early validation | `add pushbullet` checks `bw` CLI is installed if Bitwarden login provided |
 
 ## Connection Resilience
 
@@ -58,29 +61,38 @@
 
 | Feature | Details |
 |---|---|
-| Split-panel TUI | Account status (left) + scrolling event log (right) via ratatui |
-| Status indicators | Live `●` connected / `◐` connecting / `✗` error / `○` disconnected |
-| Color-coded messages | SMS (cyan), WhatsApp (green), status (white), errors (red) |
-| Exit methods | Ctrl+C or `q` key — graceful shutdown of all streams |
+| Account list with status | Live indicators: `●` connected / `◐` connecting / `✗` error / `○` disconnected |
+| Scrolling event log | Color-coded: SMS (cyan), WhatsApp (green), status (white), errors (red) |
+| Exit methods | `Ctrl+C` or `q` key — graceful shutdown of all streams via `Arc<Notify>` |
 | Alternate screen | Uses crossterm alternate screen buffer; restores terminal on exit |
 
 ## Configuration
 
 | Feature | Details |
 |---|---|
-| Config file | `~/.pushbullet-sms.json` by default |
+| Config file | `~/.pushbullet-sms.json` by default (metadata only — no tokens) |
 | Custom config path | `PBSMS_CONFIG_PATH` env variable |
-| JSON format | Simple schema with accounts array (serde) |
+| JSON format | Accounts array with name + optional bwLoginName |
 | Auto-creating directories | Creates parent directories on first save |
+| Token storage | OS keychain (macOS Keychain, Linux Secret Service, Windows Credential Manager) via `keyring` |
+| Legacy migration | Existing plaintext tokens auto-migrated to keychain on first run |
+
+## Process Safety
+
+| Feature | Details |
+|---|---|
+| Single-instance lock | Exclusive file lock via `fs2` — prevents concurrent `pbsms` instances |
+| Lock file | `~/.pushbullet-sms.lock` (derived from config path) |
+| Automatic cleanup | Lock released when process exits (RAII) |
 
 ## Developer Experience
 
 | Feature | Details |
 |---|---|
-| Rust source | Full type safety with strict compiler |
+| Rust source | Full type safety with strict compiler, edition 2024 |
 | clap derive | Type-safe CLI argument parsing |
 | tokio async runtime | Multi-threaded async for concurrent streams |
-| ratatui TUI | Rich terminal UI with live updates |
+| ratatui TUI | Rich terminal UI with live updates via mpsc event channel |
 | cargo build | Single binary, no runtime dependencies |
 | OS-native executable | Compiled binary for target platform (macOS, Linux, Windows) |
 
@@ -88,11 +100,14 @@
 
 | Feature | Details |
 |---|---|
-| Local-only data | Sensitive data never leaves the user's machine |
+| OS keychain token storage | Pushbullet tokens stored in system keychain, never in config file |
+| Auto-migration | Legacy tokens in config are moved to keychain on first run (idempotent) |
 | No telemetry | No usage tracking or analytics |
-| Minimal data storage | Only Pushbullet tokens stored locally (no message history) |
-| Token masking | Tokens partially masked in `list` output |
+| Minimal data storage | Account names + optional Bitwarden login in config (no secrets) |
+| Token masking | Tokens partially masked in `list` output (read from keychain) |
 | Bitwarden password storage | Encryption master password stored in Bitwarden, not local config |
 | Secure CLI spawns | `std::process::Command` used (no shell injection) |
 | Error handling | Errors caught and logged without crashing process |
 | OnceLock session caching | Bitwarden session initialized exactly once per process |
+| Single-instance lock | File lock prevents concurrent access to config and keychain |
+| Destructive reset guard | `reset` requires typing a random confirmation code |

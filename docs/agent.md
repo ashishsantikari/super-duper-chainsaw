@@ -20,25 +20,27 @@
 ```
 src/
   main.rs              — CLI entry point (clap)
-  config.rs            — Config CRUD (~/.pushbullet-sms.json)
+  config.rs            — Config CRUD (~/.pushbullet-sms.json, metadata only)
+  keychain.rs          — OS keychain storage via keyring
   pushbullet.rs        — Pushbullet REST client (GET /v2/users/me)
   stream.rs            — WebSocket stream per account
   crypto.rs            — PBKDF2 key derivation + AES-256-GCM decrypt
   bitwarden.rs         — Bitwarden CLI integration
-  ui.rs                — TUI with account status + live event log
+  ui.rs                — TUI with account list + inline event log
 ```
 
 ## Key Files
 
 | File | Purpose |
 |---|---|
-| `src/main.rs` | CLI commands: `add`, `remove`, `list`, `watch` |
-| `src/config.rs` | JSON config store with serde, CRUD operations |
+| `src/main.rs` | CLI commands: `add`, `remove`, `list`, `watch`, `doctor`, `reset` |
+| `src/config.rs` | JSON config store (no tokens — metadata only) |
+| `src/keychain.rs` | `store_token` / `get_token` / `delete_token` via OS keychain |
 | `src/pushbullet.rs` | Fetches `userIden` from Pushbullet for key derivation |
 | `src/stream.rs` | WebSocket connection, auto-reconnect, push event routing |
 | `src/crypto.rs` | `derive_key(password, userIden)` + `decrypt_sms(data, key)` |
 | `src/bitwarden.rs` | `bw status`, `bw unlock`, `bw sync`, `bw get password` |
-| `src/ui.rs` | ratatui split-panel display (account list + event log) |
+| `src/ui.rs` | ratatui unified list (account header + inline messages) |
 
 ## Data Flow (watch)
 
@@ -71,5 +73,8 @@ src/
 - **Error handling:** Return `Result<T, String>`, handle at CLI command level
 - **Encryption:** Two payload formats supported — JSON `{iv, tag, ciphertext}` (base64) and packed binary `Version(1)+Tag(16)+IV(12)+Ciphertext`
 - **Naming:** snake_case for functions/variables, PascalCase for types
+- **Token storage:** OS keychain via `keyring`, never in config file
+- **Migration:** `migrate_legacy_tokens()` strips `token` fields from config on first run
 - **Channel-based TUI:** Streams send `UiEvent` enums through `tokio::sync::mpsc`; TUI event loop renders via ratatui
 - **Shutdown:** `std::sync::Arc<tokio::sync::Notify>` for graceful Ctrl+C handling
+- **Process lock:** `fs2` exclusive file lock prevents concurrent instances

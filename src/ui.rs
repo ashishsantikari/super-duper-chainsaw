@@ -204,9 +204,10 @@ pub async fn run_tui(
         tokio::select! {
             result = stdin.read(&mut key_buf) => {
                 if let Ok(1) = result
-                    && (key_buf[0] == 0x03 || key_buf[0] == b'q' || key_buf[0] == b'Q') {
-                        break;
-                    }
+                    && (key_buf[0] == 0x03 || key_buf[0] == b'q' || key_buf[0] == b'Q')
+                {
+                    break;
+                }
             }
             Some(event) = event_rx.recv() => {
                 app.handle(event);
